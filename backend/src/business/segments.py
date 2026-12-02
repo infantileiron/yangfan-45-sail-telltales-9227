@@ -13,6 +13,8 @@ def partition(rows):
         has_label = row.get("coach_label") is not None
         if has_label != (use in {"教练标注", "留出"}):
             raise ValueError(f"{row['sample_id']} 的标签与数据用途不匹配。")
+        if row.get("candidates") and use != "待分派":
+            raise ValueError(f"{row['sample_id']} 的候选读数只能用于待分派片段。")
         cohort = "传播池" if use in {"教练标注", "未标注"} else use
         if sessions.setdefault(session, cohort) != cohort:
             raise ValueError(f"课节 {session} 跨数据用途。")

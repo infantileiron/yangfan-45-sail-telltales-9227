@@ -17,3 +17,9 @@ class Stage(str, Enum):
 class Decision(str, Enum):
     APPROVE = "approve"
     HOLD = "hold"
+
+
+class Remeasure(str, Enum):
+    PENDING = "待补测"
+    RESOLVED = "已分派"
+    ESCALATED = "交教练"

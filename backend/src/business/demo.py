@@ -1,3 +1,4 @@
+import json
 from random import Random
 
 from .segments import SIGNALS, STATES
@@ -6,9 +7,10 @@ CENTERS = ((.86, .82, 9, 4, 3), (.33, .86, 18, 15, 6), (.61, .38, 12, 28, 16))
 SPREAD = (.027, .026, .65, 1.15, .48)
 
 
-def entry(identifier, group, session, label, start, values):
+def entry(identifier, group, session, label, start, values, candidates=None):
     fields = {key: round(value, 4) for key, value in zip(SIGNALS, values)}
-    return dict(sample_id=identifier, split=group, session=session, coach_label=label, start=start, **fields)
+    return dict(sample_id=identifier, split=group, session=session, coach_label=label, start=start,
+                candidates=json.dumps(candidates, ensure_ascii=False) if candidates else "", **fields)
 
 
 def demo_rows():
@@ -27,4 +29,9 @@ def demo_rows():
                ("出航-晨二", 82, (.87, .79, 9.1, 4.8, 3.1)))
     for i, (session, start, values) in enumerate(pending, 1):
         rows.append(entry(f"FY-P{i:02d}", "待分派", session, None, start, values))
+    rows.append(entry("FY-P06", "待分派", "出航-晨二", None, 160, (.85, .81, 9.2, 4.4, 3.2), candidates=[
+        {"windward": .85, "leeward": .81, "heel": 9.2, "yaw": 4.4, "settle": 3.2},
+        {"windward": .87, "leeward": .83, "heel": 8.8, "yaw": 4.1, "settle": 2.8},
+        {"windward": .34, "leeward": .85, "heel": 17.5, "yaw": 14.8, "settle": 6.2},
+    ]))
     return rows

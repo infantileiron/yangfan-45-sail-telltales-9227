@@ -18,6 +18,7 @@
 | 风绳片段批 | `GET /api/datasets` 查询，`POST /api/datasets` 按内容哈希登记 CSV |
 | 半监督传播实算 | `POST /api/runs` 提交异步计算，`GET /api/runs/{id}` 读取状态、结果和指标 |
 | 航态与置信度 | `GET /api/domain/sailing-replay/{run_id}` 提供下游结构化数据，`GET /api/runs/{id}/csv` 导出明细 |
+| 逐项补测 | `GET /api/runs/{id}/remeasure` 查看补测单，`POST /api/runs/{id}/remeasure/{sample_id}` 同步回传补测值 |
 | 课节教练回看单 | `POST /api/runs/{id}/review` 复核签发，`GET /api/runs/{id}/handoff.csv` 导出已签发项目 |
 | 审计 | `GET /api/audit` 读取导入、计算、签发、退回记录 |
 
@@ -26,6 +27,10 @@
 **半监督近邻图标签传播与课节复盘分派**
 
 对教练标注和同池未标注片段拟合尺度并构造对称加权图，钳制教练标签后迭代传递。用固定图对从未入图的独立课节与待分派段作近邻外推。无标注连通分量、超出局部距离支持和置信不足均交教练。模型只提供复盘类别，适用于已记录的课节短窗。
+
+**候选读数与逐项补测**
+
+风绳读数拿不准的待分派片段可在 `candidates` 列携带 2–8 组候选读数（JSON 数组，每组恰好包含五项读数）。实算时各组候选沿用同一传播图与置信门槛评估：候选的航态与去向完全一致即按该去向分派；不一致则开立逐项补测单，按最坏情况下补测次数最少的顺序逐项请求补测。回传值筛掉不符的候选，剩余候选一致即办结分派；回传值超出所有候选则交教练。补测回传同步生效，不经过后台计算；同一补测单的并发回传以先接纳的一笔为准，相同回传重试幂等返回当前状态，实算重试不会重复开立补测单。交接接口对每个片段报告待补测（含当前待补测项）或最终去向。
 
 | CSV 字段 | 含义 | 格式 |
 |---|---|---|
@@ -39,6 +44,7 @@
 | `yaw` | 航向偏差波动 ° | 0–60 |
 | `settle` | 换舷后回稳秒 | 0–30 |
 | `start` | 片段起点秒 | 0–10000 |
+| `candidates` | 候选读数 | 可空，JSON 数组，2–8 组，每组含五项读数 |
 
 运行参数 `minimum_confidence` 默认 0.75，范围 0.55–0.95。低于门槛的片段排入对应课节的教练回看队列。
 
@@ -77,7 +83,7 @@ curl -fsS http://127.0.0.1:19534/api/auth/login \
 
 1. 导入 帆芽帆校_sailing-replay_2026-11-29.csv，核对课节隔离与标签覆盖。
 2. 运行图传播，检查独立课节的覆盖与准确率。
-3. 对待分派片段签发讲解或教练回看队列。
+3. 对待分派片段签发讲解或教练回看队列；FY-P06 带三组候选读数，演示逐项补测回传与去向办结。
 
 ## 维护
 
@@ -85,7 +91,7 @@ curl -fsS http://127.0.0.1:19534/api/auth/login \
 - 本地开发可安装 `backend/requirements.txt`，进入 `backend/` 后为 API 与 worker 设置相同的数据库和 Redis 连接，再分别运行 `uvicorn src.main:app` 和 `python -m src.worker`。
 - `backend/src/business` 存放数据生成、核心算法和业务交接，`models/routes/services` 管理存储、认证、任务和复核，`scripts/seed_demo.py` 与 `migrations` 负责初始化。
 - `BACKEND_PORT`、`DB_PORT` 控制本机端口，`SEED_DEMO` 控制启动演示数据，`DB_PASSWORD` 和 `JWT_SECRET` 配置连接与签名。部署时使用独立签名密钥及数据库密码，并关闭演示数据。
-- `Role`、`Stage`、`Decision` 位于 `src/constants/workflow.py`，用于 JWT、运行响应和复核接口。
+- `Role`、`Stage`、`Decision`、`Remeasure` 位于 `src/constants/workflow.py`，用于 JWT、运行响应、复核接口和补测单状态。
 - 停止本项目用 `docker compose down`，保留数据库与计算产物命名卷。
 
 本项目采用 MIT 许可，详见 LICENSE。

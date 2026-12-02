@@ -8,9 +8,10 @@ from sqlalchemy import and_, or_, select, update
 from src.business.algorithm import analyze
 from src.business.profile import PROFILE
 from src.config.settings import ARTIFACTS, Session
-from src.constants.workflow import Stage
+from src.constants.workflow import Remeasure, Stage
 from src.models.base import new_id, utcnow
 from src.models.dataset import Dataset
+from src.models.remeasure import RemeasureOrder
 from src.models.run import Run
 from src.services.audit import record
 from src.services.exports import result_keys
@@ -57,6 +58,9 @@ def verify_result(result):
         if not isinstance(row[chart], (float, int)) or not math.isfinite(row[chart]):
             raise ValueError("算法结果包含无效的图表数值。")
         samples.add(row["sample_id"])
+    for item in result.get("remeasure", []):
+        if item["sample_id"] not in samples or len(item["candidates"]) < 2 or not item["next_field"]:
+            raise ValueError("补测单缺少候选读数或下一补测项。")
     json.dumps(result, ensure_ascii=False, allow_nan=False)
     return result
 
@@ -87,5 +91,22 @@ def execute(job):
         ))
         if change.rowcount:
             record(db, "worker", f"run_{stage}", run_id)
+            if result and result.get("remeasure"):
+                open_orders(db, run_id, result["remeasure"])
     if artifact and (error or not change.rowcount):
         (ARTIFACTS / artifact).unlink(missing_ok=True)
+
+
+def open_orders(db, run_id, remeasure):
+    opened = set(db.scalars(select(RemeasureOrder.sample_id).where(RemeasureOrder.run_id == run_id)))
+    added = 0
+    for item in remeasure:
+        if item["sample_id"] in opened:
+            continue
+        db.add(RemeasureOrder(
+            run_id=run_id, sample_id=item["sample_id"], session=item["session"], start=item["start"],
+            candidates=item["candidates"], remaining=list(range(len(item["candidates"]))), measurements={},
+            next_field=item["next_field"], status=Remeasure.PENDING.value, outcome=None))
+        added += 1
+    if added:
+        record(db, "worker", "remeasure_opened", run_id)
